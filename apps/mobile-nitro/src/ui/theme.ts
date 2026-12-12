@@ -3,8 +3,10 @@ import { ProjectIconColor } from "@t3tools/contracts";
 import {
   DEFAULT_MOBILE_THEME_ID,
   flattenThemeColor,
+  getMobileThemeColors,
   getMobileThemeVariables,
   isDarkThemeColor,
+  type MobileCustomTheme,
   type MobileThemeAppearance,
   type MobileThemeVariables,
   themeColorWithAlpha,
@@ -158,11 +160,13 @@ function withVisibleSelection(variables: MobileThemeVariables): MobileThemeVaria
 }
 
 /** apps/mobile's theme tokens for a color theme, under the names Nitro's components use. */
-function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance) {
-  const baseVariables = getMobileThemeVariables(
-    themeId === "material-you" ? DEFAULT_MOBILE_THEME_ID : themeId,
-    appearance,
-  );
+function buildTheme(
+  themeId: ThemeId,
+  appearance: MobileThemeAppearance,
+  customThemes: readonly MobileCustomTheme[],
+) {
+  const paletteId = themeId === "material-you" ? DEFAULT_MOBILE_THEME_ID : themeId;
+  const baseVariables = getMobileThemeVariables(paletteId, appearance, customThemes);
   const systemPalettes = themeId === "material-you" ? readSystemColorPalettes() : null;
   const resolved =
     themeId === "material-you" && systemPalettes !== null
@@ -182,6 +186,9 @@ function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance) {
   // Clerk's profile pages keep its build-time palette (the default theme) under any app theme.
   const clerk = getMobileThemeVariables(DEFAULT_MOBILE_THEME_ID, appearance);
   return {
+    palette: getMobileThemeColors(paletteId, appearance, customThemes),
+    baseVariables,
+    systemColors: systemPalettes !== null,
     /** Every theme variable, for roles with no name here (the markdown palette). */
     variables: v,
     clerkPage: clerk["--color-sheet-solid"],
@@ -254,13 +261,23 @@ function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance) {
 
 export type Theme = ReturnType<typeof buildTheme>;
 
-const cache = new Map<string, Theme>();
+// Reimporting a theme replaces its palette without changing its ID.
+const caches = new WeakMap<readonly MobileCustomTheme[], Map<string, Theme>>();
 
-export function themeFor(themeId: ThemeId, appearance: MobileThemeAppearance): Theme {
+export function themeFor(
+  themeId: ThemeId,
+  appearance: MobileThemeAppearance,
+  customThemes: readonly MobileCustomTheme[],
+): Theme {
+  let cache = caches.get(customThemes);
+  if (cache === undefined) {
+    cache = new Map();
+    caches.set(customThemes, cache);
+  }
   const key = `${themeId}:${appearance}`;
   let theme = cache.get(key);
   if (theme === undefined) {
-    theme = buildTheme(themeId, appearance);
+    theme = buildTheme(themeId, appearance, customThemes);
     cache.set(key, theme);
   }
   return theme;
@@ -300,10 +317,13 @@ function getAppearance() {
 export function useTheme(): Theme {
   const appearance =
     useSyncExternalStore(subscribeAppearance, getAppearance) === "dark" ? "dark" : "light";
-  const themeId = useAtomValue(preferencesAtom, (preferences) =>
-    appearance === "dark" ? preferences.darkThemeId : preferences.lightThemeId,
+  return useAtomValue(preferencesAtom, (preferences) =>
+    themeFor(
+      appearance === "dark" ? preferences.darkThemeId : preferences.lightThemeId,
+      appearance,
+      preferences.customThemes,
+    ),
   );
-  return themeFor(themeId, appearance);
 }
 
 // apps/mobile's project monogram colors: Tailwind 500, on a 15% tint of itself.

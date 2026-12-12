@@ -34,7 +34,6 @@ import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { AppText as Text } from "../../components/ui/AppText";
 import { m } from "../../i18n/messages";
 import { shareGeneratedAttachment } from "../../lib/attachmentDownload";
-import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { uuidv4 } from "../../lib/uuid";
@@ -47,7 +46,7 @@ import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import { mcpAppRelayDocument } from "./mcpAppRelayDocument";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
@@ -137,15 +136,7 @@ export function ThreadMcpApp(props: {
   const [closed, setClosed] = useState(false);
   const [presentedFullscreen, setPresentedFullscreen] = useState(false);
 
-  const { themeId, themeAppearance, themeVariables, systemColorsActive } =
-    useAppearancePreferences();
-  const theme = mobileHtmlRenderTheme({
-    themeId,
-    appearance: themeAppearance,
-    variables: themeVariables,
-    systemColors: systemColorsActive,
-    platform: Platform.OS,
-  });
+  const theme = useHtmlRenderTheme();
   const resource = {
     _tag: "attachment" as const,
     attachmentId: app.attachmentId,

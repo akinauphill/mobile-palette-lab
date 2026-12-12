@@ -3,12 +3,15 @@ import {
   T3_CHAT_THEME,
   T3_CODE_LIGHT_THEME_COLORS,
   T3_CODE_DARK_THEME_COLORS,
+  THEME_COLOR_ROLES,
   getThemeColorsForAppearance,
   MOBILE_DEFAULT_THEME_ID,
   MOBILE_THEME_IDS as SHARED_MOBILE_THEME_IDS,
   type MobileThemeId as SharedMobileThemeId,
   type ThemeAppearance,
+  type ThemeColorRole,
   type ThemeColors,
+  type ThemeVariants,
 } from "@t3tools/shared/themePalettes";
 import {
   STANDARD_THEME_PREVIEW_COLORS,
@@ -17,7 +20,14 @@ import {
 
 export const DEFAULT_MOBILE_THEME_ID = MOBILE_DEFAULT_THEME_ID;
 export const MOBILE_THEME_IDS = [...SHARED_MOBILE_THEME_IDS, "material-you"] as const;
-export type MobileThemeId = SharedMobileThemeId | "material-you";
+export type MobileCustomTheme = Readonly<{
+  id: `custom:${string}`;
+  label: string;
+  appearance: ThemeAppearance;
+  colors: ThemeColors;
+  variants?: ThemeVariants;
+}>;
+export type MobileThemeId = SharedMobileThemeId | "material-you" | MobileCustomTheme["id"];
 export type MobileThemeAppearance = ThemeAppearance;
 export type MobileThemeMode = MobileThemeAppearance | "system";
 export type MobileThemeIds = Readonly<Record<MobileThemeAppearance, MobileThemeId>>;
@@ -34,31 +44,60 @@ export const MOBILE_THEME_OPTIONS: ReadonlyArray<{
 export type MobileThemeVariable = keyof ReturnType<typeof createMobileThemeVariables>;
 export type MobileThemeVariables = Readonly<Record<MobileThemeVariable, string>>;
 
-function normalizeMobileThemeId(value: unknown): MobileThemeId {
-  return typeof value === "string" && (MOBILE_THEME_IDS as readonly string[]).includes(value)
-    ? (value as MobileThemeId)
-    : DEFAULT_MOBILE_THEME_ID;
+export function isMobileCustomThemeId(value: unknown): value is MobileCustomTheme["id"] {
+  return typeof value === "string" && /^custom:[a-z0-9][a-z0-9-]{0,47}$/.test(value);
+}
+
+export function isMobileThemeId(value: unknown): value is MobileThemeId {
+  return (
+    isMobileCustomThemeId(value) ||
+    (typeof value === "string" && (MOBILE_THEME_IDS as readonly string[]).includes(value))
+  );
 }
 
 export function normalizeMobileThemeMode(value: unknown): MobileThemeMode {
   return value === "light" || value === "dark" || value === "system" ? value : "system";
 }
 
-export function resolveMobileThemeIds(preferences: {
+interface MobileThemePreferences {
   readonly themeId?: unknown;
   readonly lightThemeId?: unknown;
   readonly darkThemeId?: unknown;
-}): MobileThemeIds {
-  const legacyThemeId = normalizeMobileThemeId(preferences.themeId);
+  readonly customThemes?: readonly MobileCustomTheme[];
+}
+
+export function resolveMobileThemeIds(preferences: MobileThemePreferences): MobileThemeIds {
+  const resolve = (value: unknown, appearance: ThemeAppearance) => {
+    const id = value === undefined ? preferences.themeId : value;
+    if (!isMobileThemeId(id)) return DEFAULT_MOBILE_THEME_ID;
+    if (!isMobileCustomThemeId(id)) return id;
+    const theme = preferences.customThemes?.find((entry) => entry.id === id);
+    return theme && getThemeColorsForAppearance(theme, appearance) ? id : DEFAULT_MOBILE_THEME_ID;
+  };
   return {
-    light:
-      preferences.lightThemeId === undefined
-        ? legacyThemeId
-        : normalizeMobileThemeId(preferences.lightThemeId),
-    dark:
-      preferences.darkThemeId === undefined
-        ? legacyThemeId
-        : normalizeMobileThemeId(preferences.darkThemeId),
+    light: resolve(preferences.lightThemeId, "light"),
+    dark: resolve(preferences.darkThemeId, "dark"),
+  };
+}
+
+export function createMobileThemeRemovalPatch(
+  preferences: MobileThemePreferences,
+  id: MobileCustomTheme["id"],
+) {
+  const customThemes = (preferences.customThemes ?? []).filter((theme) => theme.id !== id);
+  const selected = resolveMobileThemeIds({ ...preferences, customThemes });
+  return { customThemes, lightThemeId: selected.light, darkThemeId: selected.dark };
+}
+
+export function createMobileThemeImportPatch(
+  preferences: MobileThemePreferences,
+  theme: MobileCustomTheme,
+) {
+  const remaining = createMobileThemeRemovalPatch(preferences, theme.id);
+  return {
+    customThemes: [theme, ...remaining.customThemes],
+    lightThemeId: getThemeColorsForAppearance(theme, "light") ? theme.id : remaining.lightThemeId,
+    darkThemeId: getThemeColorsForAppearance(theme, "dark") ? theme.id : remaining.darkThemeId,
   };
 }
 
@@ -130,6 +169,113 @@ export function nativeColors(colors: ThemeColors): ThemeColors {
   return Object.fromEntries(
     Object.entries(colors).map(([role, color]) => [role, themeColorToNativeColor(color)]),
   ) as ThemeColors;
+}
+
+export const MOBILE_THEME_FILE_MAX_BYTES = 1024 * 1024;
+const OPAQUE_HEX = /^#[\da-f]{6}$/i;
+const COLOR_ROLES: ReadonlySet<string> = new Set(THEME_COLOR_ROLES);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isThemeLabel(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= 48;
+}
+
+function isStoredPalette(value: unknown): value is ThemeColors {
+  return (
+    isRecord(value) &&
+    Object.keys(value).length === THEME_COLOR_ROLES.length &&
+    THEME_COLOR_ROLES.every(
+      (role) => typeof value[role] === "string" && OPAQUE_HEX.test(value[role]),
+    )
+  );
+}
+
+export function isMobileCustomTheme(value: unknown): value is MobileCustomTheme {
+  if (
+    !isRecord(value) ||
+    !isMobileCustomThemeId(value.id) ||
+    !isThemeLabel(value.label) ||
+    (value.appearance !== "light" && value.appearance !== "dark") ||
+    !isStoredPalette(value.colors)
+  )
+    return false;
+  const alternate = value.appearance === "light" ? "dark" : "light";
+  return (
+    value.variants === undefined ||
+    (isRecord(value.variants) &&
+      Object.keys(value.variants).length === 1 &&
+      isStoredPalette(value.variants[alternate]))
+  );
+}
+
+export function readMobileCustomThemes(value: unknown): readonly MobileCustomTheme[] {
+  if (!Array.isArray(value)) return [];
+  const themes = new Map<string, MobileCustomTheme>();
+  for (const theme of value) {
+    if (isMobileCustomTheme(theme) && !themes.has(theme.id)) themes.set(theme.id, theme);
+  }
+  return [...themes.values()];
+}
+
+function importPalette(value: unknown, appearance: ThemeAppearance): ThemeColors | null {
+  if (!isRecord(value) || Object.keys(value).length === 0) return null;
+  const defaults = nativeColors(getThemeColorsForAppearance(T3_CHAT_THEME, appearance)!);
+  const colors = { ...defaults };
+  for (const [role, color] of Object.entries(value)) {
+    if (!COLOR_ROLES.has(role) || typeof color !== "string" || color.length > 64) return null;
+    const match = OKLCH_PATTERN.exec(color);
+    if (match) {
+      const [, lightness, chroma, hue, alpha = "1"] = match;
+      if (
+        ![lightness, chroma, hue, alpha].every((part) => Number.isFinite(Number(part))) ||
+        Number(lightness) > 1 ||
+        Number(alpha) > 1
+      )
+        return null;
+    } else if (!/^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(color)) return null;
+    colors[role as ThemeColorRole] = themeColorToNativeColor(color);
+  }
+  // Native surfaces, previews and the terminal all need opaque colors.
+  colors.canvas = flattenThemeColor(colors.canvas, defaults.canvas);
+  for (const role of THEME_COLOR_ROLES) {
+    colors[role] = flattenThemeColor(colors[role], colors.canvas);
+  }
+  return isStoredPalette(colors) ? colors : null;
+}
+
+/** Desktop exports include web-only CSS and syntax metadata. Keep only the native palette. */
+export function parseMobileThemeFile(text: string): MobileCustomTheme | null {
+  if (text.length > MOBILE_THEME_FILE_MAX_BYTES) return null;
+  let file: unknown;
+  try {
+    file = JSON.parse(text.trim());
+  } catch {
+    return null;
+  }
+  if (
+    !isRecord(file) ||
+    file.version !== 1 ||
+    typeof file.id !== "string" ||
+    !isThemeLabel(file.name) ||
+    (file.appearance !== "light" && file.appearance !== "dark")
+  )
+    return null;
+  const id = `custom:${file.id}`;
+  if (!isMobileCustomThemeId(id)) return null;
+  const appearance = file.appearance;
+  const colors = importPalette(file.colors, appearance);
+  if (!colors) return null;
+  const theme: MobileCustomTheme = { id, label: file.name.trim(), appearance, colors };
+  if (file.variants === undefined) return theme;
+  if (!isRecord(file.variants)) return null;
+  const alternate = appearance === "light" ? "dark" : "light";
+  if (Object.keys(file.variants).some((key) => key !== alternate)) return null;
+  if (file.variants[alternate] === undefined) return theme;
+  const variant = importPalette(file.variants[alternate], alternate);
+  return variant ? { ...theme, variants: { [alternate]: variant } } : null;
 }
 
 function withAlpha(color: string, alpha: number): string {
@@ -449,10 +595,16 @@ export function createMobileThemeVariables(
 }
 
 export function getMobileThemeColors(
-  themeId: SharedMobileThemeId,
+  themeId: Exclude<MobileThemeId, "material-you">,
   appearance: MobileThemeAppearance,
+  customThemes?: readonly MobileCustomTheme[],
 ): ThemeColors {
-  if (themeId === DEFAULT_MOBILE_THEME_ID) {
+  if (isMobileCustomThemeId(themeId)) {
+    const custom = customThemes?.find((theme) => theme.id === themeId);
+    const colors = custom && getThemeColorsForAppearance(custom, appearance);
+    if (colors) return colors;
+  }
+  if (themeId === DEFAULT_MOBILE_THEME_ID || isMobileCustomThemeId(themeId)) {
     return appearance === "dark" ? T3_CODE_DARK_THEME_COLORS : T3_CODE_LIGHT_THEME_COLORS;
   }
   const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
@@ -460,11 +612,11 @@ export function getMobileThemeColors(
 }
 
 export function getMobileThemeVariables(
-  themeId: SharedMobileThemeId,
+  themeId: Exclude<MobileThemeId, "material-you">,
   appearance: MobileThemeAppearance,
-  overrides: Partial<MobileThemeVariables> | null = null,
+  customThemes?: readonly MobileCustomTheme[],
 ): MobileThemeVariables {
-  const colors = getMobileThemeColors(themeId, appearance);
+  const colors = getMobileThemeColors(themeId, appearance, customThemes);
   const groupedCard =
     themeId === DEFAULT_MOBILE_THEME_ID
       ? appearance === "light"
@@ -488,7 +640,7 @@ export function getMobileThemeVariables(
           ),
         }
       : colors;
-  const baseVariables = createMobileThemeVariables(
+  return createMobileThemeVariables(
     mobileColors,
     appearance,
     groupedCard,
@@ -498,18 +650,16 @@ export function getMobileThemeVariables(
         ? [colors.messageAction, colors.messageActionForeground]
         : undefined,
   );
-
-  return overrides ? ({ ...baseVariables, ...overrides } as MobileThemeVariables) : baseVariables;
 }
 
 export function getMobileThemePreviewColors(
   themeId: MobileThemeId,
   appearance: MobileThemeAppearance,
+  customThemes?: readonly MobileCustomTheme[],
 ): ThemePreviewColors {
   if (themeId === DEFAULT_MOBILE_THEME_ID || themeId === "material-you")
     return STANDARD_THEME_PREVIEW_COLORS[appearance];
-  const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
-  const colors = getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
+  const colors = getMobileThemeColors(themeId, appearance, customThemes);
   return {
     canvas: themeColorToNativeColor(colors.canvas),
     accent: themeColorToNativeColor(colors.accent),

@@ -134,8 +134,12 @@ export function WidgetSyncCoordinator() {
     const timer = setTimeout(() => {
       hasPublishedOnceRef.current = true;
       try {
-        const light = themeFor(preferences.lightThemeId, "light").variables;
-        const dark = themeFor(preferences.darkThemeId, "dark").variables;
+        const light = themeFor(
+          preferences.lightThemeId,
+          "light",
+          preferences.customThemes,
+        ).variables;
+        const dark = themeFor(preferences.darkThemeId, "dark", preferences.customThemes).variables;
         const payload = {
           ...snapshot,
           theme: createWidgetTheme(preferences.theme, { light, dark }),
@@ -154,6 +158,7 @@ export function WidgetSyncCoordinator() {
     preferences.theme,
     preferences.lightThemeId,
     preferences.darkThemeId,
+    preferences.customThemes,
   ]);
 
   useEffect(() => {

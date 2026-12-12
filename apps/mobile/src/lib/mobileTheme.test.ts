@@ -14,10 +14,15 @@ import {
 import { getMobileThemeRuntimeVariables } from "./mobileThemeVariables";
 
 import {
+  createMobileThemeImportPatch,
+  createMobileThemeRemovalPatch,
   createMobileThemeVariables,
   DEFAULT_MOBILE_THEME_ID,
   flattenThemeColor,
+  getMobileThemePreviewColors,
   getMobileThemeVariables,
+  parseMobileThemeFile,
+  readMobileCustomThemes,
   resolveMobileThemeIds,
   themeColorWithAlpha,
   themeColorToNativeColor,
@@ -205,6 +210,65 @@ describe("mobile themes", () => {
     expect(resolveMobileThemeIds({ themeId: "grove", lightThemeId: "missing" })).toEqual({
       light: DEFAULT_MOBILE_THEME_ID,
       dark: "grove",
+    });
+  });
+
+  it("restores both desktop palettes and drops only the removed or replaced appearances", () => {
+    const file = {
+      version: 1,
+      id: "nightfall",
+      name: "Nightfall",
+      appearance: "dark",
+      colors: { canvas: "oklch(0 0 0)", messageAction: "#88aaff" },
+      css: "body { display: none }",
+    };
+    const paired = parseMobileThemeFile(
+      JSON.stringify({ ...file, variants: { light: { canvas: "#fffdf0" } } }),
+    )!;
+    const saved = createMobileThemeImportPatch({}, paired);
+    const customThemes = readMobileCustomThemes(JSON.parse(JSON.stringify(saved.customThemes)));
+    expect(customThemes).toEqual([paired]);
+    expect(paired).not.toHaveProperty("css");
+    expect(resolveMobileThemeIds({ ...saved, customThemes })).toEqual({
+      light: paired.id,
+      dark: paired.id,
+    });
+    expect(getMobileThemePreviewColors(paired.id, "light", customThemes).canvas).toBe("#fffdf0");
+    const dark = getMobileThemeRuntimeVariables(paired.id, "dark", "android", customThemes);
+    expect(dark["--color-screen"]).toBe("#000000");
+    expect(dark["--color-primary"]).toBe("#88aaff");
+
+    const single = parseMobileThemeFile(JSON.stringify(file))!;
+    const replaced = createMobileThemeImportPatch(saved, single);
+    expect(replaced.customThemes).toEqual([single]);
+    expect(replaced.lightThemeId).toBe(DEFAULT_MOBILE_THEME_ID);
+    expect(replaced.darkThemeId).toBe(single.id);
+    const mixed = createMobileThemeImportPatch({ themeId: "grove" }, single);
+    expect(createMobileThemeRemovalPatch(mixed, single.id)).toEqual({
+      lightThemeId: "grove",
+      darkThemeId: DEFAULT_MOBILE_THEME_ID,
+      customThemes: [],
+    });
+  });
+
+  it("keeps invalid imported colors out of native configuration and falls back on corrupt storage", () => {
+    const file = {
+      version: 1,
+      id: "nightfall",
+      name: "Nightfall",
+      appearance: "dark",
+      colors: { terminalCursor: "#888888\nbackground = #000000" },
+    };
+    expect(parseMobileThemeFile(JSON.stringify(file))).toBeNull();
+    const theme = parseMobileThemeFile(JSON.stringify({ ...file, colors: { canvas: "#121212" } }))!;
+    const customThemes = readMobileCustomThemes([
+      { ...theme, colors: { ...theme.colors, ...file.colors } },
+    ]);
+    expect(
+      resolveMobileThemeIds({ lightThemeId: "iris", darkThemeId: theme.id, customThemes }),
+    ).toEqual({
+      light: "iris",
+      dark: DEFAULT_MOBILE_THEME_ID,
     });
   });
 });

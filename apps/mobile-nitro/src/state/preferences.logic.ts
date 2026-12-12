@@ -15,9 +15,14 @@ import {
   SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
 import { ToolCallVisibility } from "@t3tools/contracts/settings";
+import {
+  isMobileCustomTheme,
+  isMobileThemeId,
+  readMobileCustomThemes,
+  resolveMobileThemeIds,
+} from "@t3tools/shared/mobileTheme";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { MOBILE_THEME_IDS, type MobileThemeId } from "@t3tools/shared/mobileTheme";
 
 import { NAVIGATION_TAB_ORDER, type NavigationTab } from "../navigation/navigationTabs.ts";
 
@@ -154,8 +159,8 @@ export const ThemePreference = Schema.Literals(["auto", "light", "dark"]);
 export type ThemePreference = typeof ThemePreference.Type;
 
 /** apps/mobile's color themes, including Android Material You. */
-export const ThemeId = Schema.Literals(MOBILE_THEME_IDS);
-export type ThemeId = MobileThemeId;
+export const ThemeId = Schema.declare(isMobileThemeId);
+export type ThemeId = typeof ThemeId.Type;
 
 export const MobileFontId = Schema.Literals(["system", "dm-sans"]);
 export type MobileFontId = typeof MobileFontId.Type;
@@ -252,6 +257,7 @@ const Preferences = Schema.Struct({
   theme: ThemePreference,
   lightThemeId: ThemeId,
   darkThemeId: ThemeId,
+  customThemes: Schema.Array(Schema.declare(isMobileCustomTheme)),
   toolCallVisibility: ToolCallVisibility,
   /** `null` follows the platform default (`system` on iOS, `dm-sans` on Android). */
   fontId: Schema.NullOr(MobileFontId),
@@ -315,6 +321,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: "auto",
   lightThemeId: "t3-code",
   darkThemeId: "t3-code",
+  customThemes: [],
   toolCallVisibility: "showAll",
   fontId: null,
   monoFontId: "system",
@@ -384,6 +391,12 @@ export function decodePreferences(raw: string | undefined): Preferences {
     Option.isSome(parsed) && typeof parsed.value === "object" && parsed.value !== null
       ? (parsed.value as Record<string, unknown>)
       : {};
+  const customThemes = readMobileCustomThemes(record.customThemes);
+  const themeIds = resolveMobileThemeIds({
+    lightThemeId: record.lightThemeId,
+    darkThemeId: record.darkThemeId,
+    customThemes,
+  });
   const rawTerminalSize = record.terminalFontSize;
   const terminalFontSize =
     typeof rawTerminalSize === "number" && Number.isFinite(rawTerminalSize)
@@ -397,8 +410,9 @@ export function decodePreferences(raw: string | undefined): Preferences {
   return {
     language: fieldOr(Schema.String, record.language, DEFAULT_PREFERENCES.language),
     theme: fieldOr(ThemePreference, record.theme, DEFAULT_PREFERENCES.theme),
-    lightThemeId: fieldOr(ThemeId, record.lightThemeId, DEFAULT_PREFERENCES.lightThemeId),
-    darkThemeId: fieldOr(ThemeId, record.darkThemeId, DEFAULT_PREFERENCES.darkThemeId),
+    lightThemeId: themeIds.light,
+    darkThemeId: themeIds.dark,
+    customThemes,
     toolCallVisibility: fieldOr(
       ToolCallVisibility,
       record.toolCallVisibility,

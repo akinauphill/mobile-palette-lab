@@ -32,6 +32,10 @@ Sidebars, the right panel, and the terminal drawer open immediately by default. 
 
 On web and desktop, choose **Create theme** in **Settings → Appearance** to edit a palette, import a T3 Code or VS Code theme, or export your theme as JSON. An imported VS Code theme also colors code with its syntax colors.
 
+To use a desktop or web theme on your phone, save its exported JSON file to the device. Open **Settings → Appearance → Import theme** and choose the file. Mobile applies the light and dark palettes included in the file and keeps your current color scheme. A dark-only theme leaves your light theme alone, and vice versa.
+
+Imported palettes stay on this device. Import the file again to update a theme, or remove it from its card to return any appearance using it to the default. Custom CSS, background images, and syntax highlighting rules stay on web and desktop.
+
 ### Custom CSS
 
 Open **Custom CSS** in the theme editor for styling beyond palette colors. Custom CSS is saved with the theme and included in exports.
