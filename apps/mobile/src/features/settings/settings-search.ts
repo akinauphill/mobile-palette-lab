@@ -40,6 +40,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`quota`,
     msg({ context: "settings search keyword" })`percent`,
     msg({ context: "settings search keyword" })`theme`,
+    msg("Import theme"),
     msg({ context: "settings search keyword" })`dark mode`,
     msg({ context: "settings search keyword" })`light mode`,
     msg({ context: "settings search keyword" })`colors`,

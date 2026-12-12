@@ -11,6 +11,7 @@ import { AppText as Text } from "../../../../components/ui/AppText";
 import {
   getMobileThemePreviewColors,
   MOBILE_THEME_OPTIONS,
+  type MobileCustomTheme,
   type MobileThemeAppearance,
   type MobileThemeId,
   type MobileThemeIds,
@@ -20,6 +21,7 @@ import { getMobileUniwindThemeName } from "../../../../lib/mobileThemeRuntime";
 import type { MessageResolver } from "../../../../i18n/messages";
 import { cn } from "../../../../lib/cn";
 import { useAppearancePreferences } from "../AppearancePreferencesProvider";
+import { useCustomThemes } from "../useCustomThemes";
 
 const THEME_NAMES: Readonly<Record<string, string | Msg>> = {
   grove: msg({ context: "color theme name" })`Grove`,
@@ -55,12 +57,12 @@ const PreviewOrb = memo(function PreviewOrb(props: {
   const idPrefix = useId().replaceAll(":", "");
   const accentGradientId = `${idPrefix}-accent-glow`;
   const actionGradientId = `${idPrefix}-action-glow`;
-  const { systemColorPalettes } = useAppearancePreferences();
+  const { customThemes, systemColorPalettes } = useAppearancePreferences();
   const palette = systemColorPalettes?.[props.appearance];
   const colors =
     props.themeId === "material-you" && palette
       ? { canvas: palette.surface, accent: palette.primary, messageAction: palette.tertiary }
-      : getMobileThemePreviewColors(props.themeId, props.appearance);
+      : getMobileThemePreviewColors(props.themeId, props.appearance, customThemes);
   const spec = THEME_PREVIEW_RENDER_SPECS[props.appearance];
   const accentRadius = Math.hypot(
     Math.max(spec.accent.center[0], 1 - spec.accent.center[0]),
@@ -136,10 +138,13 @@ function ThemeCard(props: {
   readonly label: string;
   readonly lightSelected: boolean;
   readonly onSelectBoth: () => void;
+  readonly singleAppearance?: MobileThemeAppearance | undefined;
+  readonly onRemove?: (() => void) | undefined;
   readonly onSelect: (appearance: MobileThemeAppearance) => void;
   readonly themeId: MobileThemeId;
 }) {
   const gt = useGT();
+  const { singleAppearance } = props;
   const choice = (appearance: MobileThemeAppearance, selected: boolean) => (
     <Pressable
       accessibilityHint={
@@ -162,7 +167,7 @@ function ThemeCard(props: {
       onPress={() => props.onSelect(appearance)}
     >
       <PreviewOrb appearance={appearance} compact themeId={props.themeId} />
-      {selected ? (
+      {selected || singleAppearance ? (
         <View className="absolute -bottom-0.5 -right-0.5 size-5 items-center justify-center rounded-full border border-border bg-card">
           <SymbolView
             name={appearance === "light" ? "sun.max" : "moon"}
@@ -179,6 +184,7 @@ function ThemeCard(props: {
   return (
     <View className="min-w-36 flex-1 basis-[47%] gap-3 rounded-[24px] border border-border bg-grouped-card px-2 py-4">
       <Pressable
+        accessible={!singleAppearance}
         accessibilityHint={gt`Sets both light and dark appearances`}
         accessibilityLabel={gt`${{ theme: props.label }} theme`}
         accessibilityRole="button"
@@ -188,19 +194,32 @@ function ThemeCard(props: {
         }}
         className="absolute inset-0 rounded-[24px] active:bg-subtle"
         disabled={props.disabled}
-        onPress={props.onSelectBoth}
+        onPress={singleAppearance ? () => props.onSelect(singleAppearance) : props.onSelectBoth}
       />
       <View className="flex-row items-center justify-center gap-2 py-1" pointerEvents="box-none">
-        {choice("light", props.lightSelected)}
-        {choice("dark", props.darkSelected)}
+        {singleAppearance !== "dark" && choice("light", props.lightSelected)}
+        {singleAppearance !== "light" && choice("dark", props.darkSelected)}
       </View>
-      <Text
-        className="min-w-0 flex-1 px-1 text-lg font-t3-medium"
-        numberOfLines={1}
-        pointerEvents="none"
-      >
-        {props.label}
-      </Text>
+      <View className="flex-row items-center" pointerEvents="box-none">
+        <Text
+          className="min-w-0 flex-1 px-1 text-lg font-t3-medium"
+          numberOfLines={1}
+          pointerEvents="none"
+        >
+          {props.label}
+        </Text>
+        {props.onRemove ? (
+          <Pressable
+            accessibilityLabel={gt`Remove ${{ name: props.label }}`}
+            accessibilityRole="button"
+            disabled={props.disabled}
+            className="size-11 items-center justify-center rounded-full active:bg-subtle"
+            onPress={props.onRemove}
+          >
+            <SymbolView name="trash" size={17} tintColorClassName="accent-icon-muted" />
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -314,6 +333,7 @@ function SectionLabel({ children }: { readonly children: string }) {
 export function ThemeAppearanceSection() {
   const gt = useGT();
   const m = useMessages();
+  const { customThemes, busy, importTheme, removeTheme } = useCustomThemes();
   const {
     isReady,
     setThemeIdForAppearance,
@@ -323,6 +343,10 @@ export function ThemeAppearanceSection() {
     themeMode,
     systemColorsAvailable,
   } = useAppearancePreferences();
+  const themes: ReadonlyArray<(typeof MOBILE_THEME_OPTIONS)[number] | MobileCustomTheme> = [
+    ...customThemes,
+    ...MOBILE_THEME_OPTIONS.filter((theme) => theme.id !== "material-you" || systemColorsAvailable),
+  ];
 
   return (
     <View className="gap-6">
@@ -344,17 +368,33 @@ export function ThemeAppearanceSection() {
       </View>
 
       <View className="gap-3">
-        <SectionLabel>{gt`Themes`}</SectionLabel>
+        <View className="flex-row flex-wrap items-center justify-between">
+          <SectionLabel>{gt`Themes`}</SectionLabel>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !isReady || busy, busy }}
+            disabled={!isReady || busy}
+            onPress={() => void importTheme()}
+            className="min-h-11 flex-row items-center gap-1.5 rounded-full px-2 active:bg-subtle"
+          >
+            <SymbolView
+              name="tray.and.arrow.down"
+              size={17}
+              tintColorClassName="accent-primary-text"
+            />
+            <Text className="shrink text-base font-t3-medium text-primary-text">{gt`Import theme`}</Text>
+          </Pressable>
+        </View>
         <View className="flex-row flex-wrap gap-3">
-          {MOBILE_THEME_OPTIONS.filter(
-            (theme) => theme.id !== "material-you" || systemColorsAvailable,
-          ).map((theme) => (
+          {themes.map((theme) => (
             <ThemeCard
-              disabled={!isReady}
+              disabled={!isReady || busy}
               key={theme.id}
               label={themeName(theme, m)}
               darkSelected={theme.id === themeIds.dark}
               lightSelected={theme.id === themeIds.light}
+              singleAppearance={"colors" in theme && !theme.variants ? theme.appearance : undefined}
+              onRemove={"colors" in theme ? () => removeTheme(theme) : undefined}
               onSelect={(appearance) => setThemeIdForAppearance(appearance, theme.id)}
               onSelectBoth={() => setThemeIdForBothAppearances(theme.id)}
               themeId={theme.id}

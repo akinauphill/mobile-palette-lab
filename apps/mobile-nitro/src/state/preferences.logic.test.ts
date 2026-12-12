@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { T3_CODE_LIGHT_THEME_COLORS } from "@t3tools/shared/themePalettes";
 
 import {
   decodePreferences,
@@ -47,8 +48,16 @@ describe("decodePreferences", () => {
     const preferences = {
       language: "de",
       theme: "light",
-      lightThemeId: "grove",
+      lightThemeId: "custom:sunrise",
       darkThemeId: "material-you",
+      customThemes: [
+        {
+          id: "custom:sunrise",
+          label: "Sunrise",
+          appearance: "light",
+          colors: { ...T3_CODE_LIGHT_THEME_COLORS, accent: "#902020" },
+        },
+      ],
       toolCallVisibility: "hideSuccessful",
       fontId: "dm-sans",
       monoFontId: "meslo",

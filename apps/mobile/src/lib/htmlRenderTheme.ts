@@ -4,6 +4,7 @@ import {
   DEFAULT_MOBILE_THEME_ID,
   getMobileThemeColors,
   nativeColors,
+  type MobileCustomTheme,
   type MobileThemeAppearance,
   type MobileThemeId,
   type MobileThemeVariables,
@@ -12,6 +13,7 @@ import {
 /** WebViews cannot load bundled app fonts; use system stacks. */
 export function mobileHtmlRenderTheme(input: {
   readonly themeId: MobileThemeId;
+  readonly customThemes: ReadonlyArray<MobileCustomTheme>;
   readonly appearance: MobileThemeAppearance;
   readonly variables: MobileThemeVariables;
   readonly systemColors: boolean;
@@ -21,6 +23,7 @@ export function mobileHtmlRenderTheme(input: {
   const palette = getMobileThemeColors(
     input.themeId === "material-you" ? DEFAULT_MOBILE_THEME_ID : input.themeId,
     input.appearance,
+    input.customThemes,
   );
   const colors = nativeColors(
     input.systemColors
